@@ -300,13 +300,18 @@ onAuthStateChanged(auth, async (user) => {
   if (!user) { $("app").hidden = true; $("login").hidden = false; return; }
   try {
     const snap = await getDoc(doc(db, "users", user.uid));
-    if (!snap.exists() || !ALL.includes(snap.data().role)) {
+    const d = snap.exists() ? snap.data() : null;
+    const r = d ? String(d.role || "").trim().toLowerCase() : "";
+    if (!d || !ALL.includes(r)) {
+      const uid = user.uid;
       await signOut(auth);
-      $("loginError").textContent = "Your account has no role assigned yet. Please contact your administrator.";
+      $("loginError").textContent = !d
+        ? "No profile found. In Firestore > users, the Document ID must be exactly: " + uid
+        : 'Your role value is "' + d.role + '". It must be admin, manager or employee (lowercase).';
       $("loginError").hidden = false;
       return;
     }
-    profile = snap.data();
+    profile = Object.assign({}, d, { role: r });
     $("whoName").textContent = profile.name || user.email;
     $("whoRole").textContent = profile.role;
     buildNav();
