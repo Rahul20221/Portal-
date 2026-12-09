@@ -123,12 +123,12 @@ import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebas
 import { getStorage } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
 const firebaseConfig = {
-  apiKey: "PASTE_API_KEY",
-  authDomain: "PASTE_PROJECT_ID.firebaseapp.com",
-  projectId: "PASTE_PROJECT_ID",
-  storageBucket: "PASTE_PROJECT_ID.firebasestorage.app",
-  messagingSenderId: "PASTE_SENDER_ID",
-  appId: "PASTE_APP_ID"
+  apiKey: "AIzaSyANfLbbP7bVgPba0zRUQFVysrMbD1uzZIY",
+  authDomain: "employee-management-feb15.firebaseapp.com",
+  projectId: "employee-management-feb15",
+  storageBucket: "employee-management-feb15.firebasestorage.app",
+  messagingSenderId: "670867508170",
+  appId: "1:670867508170:web:0b0a1cafa26a3016cc9d33"
 };
 
 const app = initializeApp(firebaseConfig);
@@ -166,7 +166,7 @@ function authMessage(e) {
     "auth/network-request-failed": "Network error. Check your internet connection.",
     "auth/missing-password": "Please enter your password."
   };
-  return m[e.code] || "Sign-in failed. Please try again.";
+  return m[e.code] || ("Sign-in failed (" + (e.code || e.message) + ").");
 }
 
 /* ---------- navigation (role based) ---------- */
