@@ -140,7 +140,7 @@ import {
   signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  doc, getDoc, collection, query, where, getDocs, getCountFromServer, orderBy, limit
+  doc, getDoc, collection, query, where, getDocs, getCountFromServer, orderBy, limit, writeBatch, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const $ = (id) => document.getElementById(id);
@@ -303,18 +303,28 @@ onAuthStateChanged(auth, async (user) => {
     const d = snap.exists() ? snap.data() : null;
     const r = d ? String(d.role || "").trim().toLowerCase() : "";
     if (!d || !ALL.includes(r)) {
-      const uid = user.uid;
-      await signOut(auth);
-      const le = $("loginError");
+      const uid = user.uid, le = $("loginError");
       if (!d) {
-        le.innerHTML = 'No profile found. In Firestore &gt; users, the Document ID must be exactly:<br><code style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:1.05rem;word-break:break-all;user-select:all;font-weight:700">' + esc(uid) + '</code><br><button class="link" id="copyUid" type="button">Tap to copy this ID</button>';
-        $("copyUid").onclick = async () => {
-          try { await navigator.clipboard.writeText(uid); toast("ID copied. Paste it into Document ID in Firestore."); }
-          catch (x) { toast("Could not copy. Tap and hold the ID to select it.", true); }
+        le.innerHTML = 'No profile found for this account.<br><code style="font-family:ui-monospace,Menlo,Consolas,monospace;word-break:break-all;font-weight:700">' + esc(uid) + '</code><br><button class="btn" id="makeAdmin" type="button" style="margin-top:10px;width:100%">Set up this account as the first admin</button><button class="link" id="cancelSetup" type="button">Sign out</button>';
+        $("makeAdmin").onclick = async () => {
+          const btn = $("makeAdmin"); btn.disabled = true; btn.textContent = "Setting up…";
+          try {
+            const batch = writeBatch(db);
+            batch.set(doc(db, "users", uid), { name: user.displayName || user.email.split("@")[0], email: user.email, role: "admin" });
+            batch.set(doc(db, "meta", "setup"), { adminUid: uid, createdAt: serverTimestamp() });
+            await batch.commit();
+            toast("Admin profile created."); location.reload();
+          } catch (x) {
+            console.error(x); btn.disabled = false; btn.textContent = "Set up this account as the first admin";
+            toast("Setup failed (" + (x.code || x.message) + "). Publish the updated rules first.", true);
+          }
         };
-      } else {
-        le.textContent = 'Your role value is "' + d.role + '". It must be admin, manager or employee (lowercase).';
+        $("cancelSetup").onclick = () => signOut(auth);
+        le.hidden = false;
+        return;
       }
+      await signOut(auth);
+      le.textContent = 'Your role value is "' + d.role + '". It must be admin, manager or employee (lowercase).';
       le.hidden = false;
       return;
     }
