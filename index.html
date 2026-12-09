@@ -305,10 +305,17 @@ onAuthStateChanged(auth, async (user) => {
     if (!d || !ALL.includes(r)) {
       const uid = user.uid;
       await signOut(auth);
-      $("loginError").textContent = !d
-        ? "No profile found. In Firestore > users, the Document ID must be exactly: " + uid
-        : 'Your role value is "' + d.role + '". It must be admin, manager or employee (lowercase).';
-      $("loginError").hidden = false;
+      const le = $("loginError");
+      if (!d) {
+        le.innerHTML = 'No profile found. In Firestore &gt; users, the Document ID must be exactly:<br><code style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:1.05rem;word-break:break-all;user-select:all;font-weight:700">' + esc(uid) + '</code><br><button class="link" id="copyUid" type="button">Tap to copy this ID</button>';
+        $("copyUid").onclick = async () => {
+          try { await navigator.clipboard.writeText(uid); toast("ID copied. Paste it into Document ID in Firestore."); }
+          catch (x) { toast("Could not copy. Tap and hold the ID to select it.", true); }
+        };
+      } else {
+        le.textContent = 'Your role value is "' + d.role + '". It must be admin, manager or employee (lowercase).';
+      }
+      le.hidden = false;
       return;
     }
     profile = Object.assign({}, d, { role: r });
