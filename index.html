@@ -101,6 +101,14 @@ header h2{margin:0;font-size:1.15rem;flex:1}
 .count{color:var(--muted);font-size:.85rem;margin:0 0 10px}
 .kv{display:grid;grid-template-columns:140px 1fr;gap:10px 12px;font-size:.95rem}
 .kv span:nth-child(odd){color:var(--muted)}
+
+.tw{overflow-x:auto}
+.tbl{width:100%;border-collapse:collapse;font-size:.9rem}
+.tbl th,.tbl td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+.tbl th{color:var(--muted);font-weight:600;font-size:.8rem}
+.st-present{background:#e3f5ec;color:var(--ok)}.st-half-day{background:#fdf1dc;color:var(--warn)}.st-absent{background:#fdecea;color:var(--bad)}
+.card.gap{margin-bottom:14px}
+.sums{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
 </style>
 </head>
 <body>
@@ -163,7 +171,7 @@ import {
   signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail, createUserWithEmailAndPassword
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  doc, getDoc, collection, query, where, getDocs, getCountFromServer, orderBy, limit, writeBatch, serverTimestamp
+  doc, getDoc, collection, query, where, getDocs, getCountFromServer, orderBy, limit, writeBatch, serverTimestamp, setDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const $ = (id) => document.getElementById(id);
@@ -235,6 +243,7 @@ function route() {
   closeMenu();
   if (id === "dashboard") dashboard();
   else if (id === "employees") employeesPage();
+  else if (id === "attendance") attendancePage();
   else if (id === "profile") profilePage();
   else $("view").innerHTML = `<div class="card"><h3>${esc(page.label)}</h3><p class="muted">This module will be built in the next development step.</p></div>`;
 }
@@ -424,6 +433,119 @@ async function profilePage() {
     v.innerHTML = `<div class="card"><div class="emp"><div class="top"><div class="av">${esc(initials(e.name))}</div><div><b>${esc(e.name)}</b><span class="badge">${esc(e.role || "employee")}</span></div></div></div>
       <div class="kv"><span>Employee ID</span><span>${esc(e.employeeId)}</span><span>Designation</span><span>${esc(e.designation)}</span><span>Department</span><span>${esc(e.department)}</span><span>Email</span><span>${esc(e.email)}</span><span>Phone</span><span>${esc(e.phone || "—")}</span><span>Joining date</span><span>${esc(fmtDate(e.joinDate))}</span></div></div>`;
   } catch (e) { console.error(e); v.innerHTML = errCard(e); }
+}
+
+/* ---------- attendance ---------- */
+const hm = (d = new Date()) => pad(d.getHours()) + ":" + pad(d.getMinutes());
+const mins = (t) => { const p = String(t).split(":").map(Number); return p[0] * 60 + p[1]; };
+const hrs = (a, b) => Math.round(((mins(b) - mins(a)) / 60) * 100) / 100;
+const judge = (h) => (h >= 6 ? "present" : h >= 3 ? "half-day" : "absent");
+const STAT = { present: "Present", "half-day": "Half-day", absent: "Absent" };
+const pill = (s) => `<span class="badge st-${esc(s || "")}">${esc(STAT[s] || "Not marked")}</span>`;
+const tbl = (h, rows) => `<div class="tw"><table class="tbl"><thead><tr>${h.map((x) => `<th>${x}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+const sumOf = (list) => { const t = { present: 0, "half-day": 0, absent: 0, hours: 0 }; list.forEach((a) => { if (t[a.status] !== undefined) t[a.status]++; t.hours += Number(a.hours) || 0; }); return t; };
+let ME = null;
+
+async function attendancePage() {
+  const v = $("view"), uid = auth.currentUser.uid, mgr = profile.role !== "employee";
+  v.innerHTML = '<p class="muted">Loading attendance…</p>';
+  try {
+    const mine = await getDoc(doc(db, "employees", uid));
+    ME = mine.exists() ? mine.data() : null;
+    let emps = [];
+    if (mgr) emps = (await getDocs(collection(db, "employees"))).docs.map((d) => ({ id: d.id, ...d.data() }));
+    v.innerHTML = '<div id="selfbox"></div>' + (mgr ? '<div id="mgrbox"></div>' : "") + '<div id="monthbox"></div>';
+    await selfCard();
+    if (mgr) mgrBoxes(emps);
+    myMonth();
+  } catch (e) { console.error(e); v.innerHTML = errCard(e); }
+}
+
+async function selfCard() {
+  const box = $("selfbox");
+  if (!ME) { box.innerHTML = profile.role === "employee" ? '<div class="card gap"><h3>Today</h3><p class="muted">Your employee record has not been created yet. Please contact your administrator.</p></div>' : ""; return; }
+  const uid = auth.currentUser.uid, date = ymd(new Date()), ref = doc(db, "attendance", uid + "_" + date);
+  const snap = await getDoc(ref), a = snap.exists() ? snap.data() : null;
+  box.innerHTML = `<div class="card gap"><h3>Today, ${esc(fmtDate(date))}</h3><div class="kv"><span>Status</span><span>${pill(a && a.status)}</span><span>Check-in</span><span>${esc((a && a.checkIn) || "—")}</span><span>Check-out</span><span>${esc((a && a.checkOut) || "—")}</span><span>Hours</span><span>${a && a.checkOut ? (Number(a.hours) || 0).toFixed(2) : "—"}</span></div>
+    <div class="act">${!a || !a.checkIn ? '<button class="btn" id="cin">Check in</button>' : !a.checkOut ? '<button class="btn" id="cout">Check out</button>' : '<span class="muted">Done for today.</span>'}</div>
+    <p class="count" style="margin-top:10px">Auto rule: 6+ hours = Present, 3 to 6 hours = Half-day, under 3 hours = Absent.</p></div>`;
+  const base = { uid, name: ME.name, employeeId: ME.employeeId, date, month: date.slice(0, 7) };
+  if ($("cin")) $("cin").onclick = async () => {
+    try { const t = hm(); await setDoc(ref, { ...base, checkIn: t, checkOut: "", hours: 0, status: "present" }, { merge: true }); toast("Checked in at " + t + "."); attendancePage(); }
+    catch (e) { console.error(e); toast("Could not check in (" + (e.code || e.message) + ").", true); }
+  };
+  if ($("cout")) $("cout").onclick = async () => {
+    try {
+      const t = hm(), h = hrs(a.checkIn, t);
+      if (h < 0) { toast("Check-out time is before check-in.", true); return; }
+      await setDoc(ref, { ...base, checkOut: t, hours: h, status: judge(h) }, { merge: true });
+      toast("Checked out. Worked " + h.toFixed(2) + " hours."); attendancePage();
+    } catch (e) { console.error(e); toast("Could not check out (" + (e.code || e.message) + ").", true); }
+  };
+}
+
+function sumHtml(t) { return `<div class="sums">${pill("present")} ${t.present} ${pill("half-day")} ${t["half-day"]} ${pill("absent")} ${t.absent} <span class="badge">Hours ${t.hours.toFixed(1)}</span></div>`; }
+
+async function myMonth() {
+  const box = $("monthbox");
+  if (!ME) { box.innerHTML = ""; return; }
+  const uid = auth.currentUser.uid;
+  box.innerHTML = `<div class="card gap"><h3>My attendance</h3><input type="month" id="mm" value="${ymd(new Date()).slice(0, 7)}"><div id="mres"></div></div>`;
+  const load = async () => {
+    const m = $("mm").value || ymd(new Date()).slice(0, 7);
+    try {
+      const list = (await getDocs(query(collection(db, "attendance"), where("uid", "==", uid), where("month", "==", m)))).docs.map((d) => d.data()).sort((a, b) => a.date.localeCompare(b.date));
+      $("mres").innerHTML = list.length ? sumHtml(sumOf(list)) + tbl(["Date", "In", "Out", "Hours", "Status"], list.map((a) => [esc(fmtDate(a.date)), esc(a.checkIn || "—"), esc(a.checkOut || "—"), (Number(a.hours) || 0).toFixed(2), pill(a.status)])) : '<p class="empty">No records for this month.</p>';
+    } catch (e) { $("mres").innerHTML = errCard(e); }
+  };
+  $("mm").onchange = load; load();
+}
+
+function mgrBoxes(emps) {
+  const today = ymd(new Date());
+  $("mgrbox").innerHTML = `<div class="card gap"><h3>Daily attendance</h3><input type="date" id="dd" value="${today}"><div id="dres" style="margin-top:12px"></div></div>
+    <div class="card gap"><h3>Monthly report</h3><input type="month" id="rm" value="${today.slice(0, 7)}"><div id="rres" style="margin-top:12px"></div></div>`;
+  const byName = (a, b) => String(a.name).localeCompare(String(b.name));
+  const daily = async () => {
+    const date = $("dd").value || today;
+    try {
+      const recs = {}; (await getDocs(query(collection(db, "attendance"), where("date", "==", date)))).forEach((d) => { recs[d.data().uid] = d.data(); });
+      $("dres").innerHTML = emps.length ? tbl(["Employee", "Status", "In", "Out", "Hours", ""], [...emps].sort(byName).map((e) => { const a = recs[e.id]; return [esc(e.name) + "<br><small>" + esc(e.employeeId) + "</small>", pill(a && a.status), esc((a && a.checkIn) || "—"), esc((a && a.checkOut) || "—"), a ? (Number(a.hours) || 0).toFixed(2) : "—", `<button class="btn sm alt" data-mark="${esc(e.id)}">${a ? "Edit" : "Mark"}</button>`]; })) : '<p class="empty">No employees yet. Add employees first.</p>';
+      $("dres").onclick = (ev) => { const b = ev.target.closest("[data-mark]"); if (b) markAtt(emps.find((x) => x.id === b.dataset.mark), date, recs[b.dataset.mark], daily); };
+    } catch (e) { $("dres").innerHTML = errCard(e); }
+  };
+  const report = async () => {
+    const m = $("rm").value || today.slice(0, 7);
+    try {
+      const g = {}; (await getDocs(query(collection(db, "attendance"), where("month", "==", m)))).forEach((d) => { (g[d.data().uid] = g[d.data().uid] || []).push(d.data()); });
+      $("rres").innerHTML = emps.length ? tbl(["Employee", "Present", "Half-day", "Absent", "Hours"], [...emps].sort(byName).map((e) => { const t = sumOf(g[e.id] || []); return [esc(e.name) + "<br><small>" + esc(e.employeeId) + "</small>", t.present, t["half-day"], t.absent, t.hours.toFixed(1)]; })) : '<p class="empty">No employees yet.</p>';
+    } catch (e) { $("rres").innerHTML = errCard(e); }
+  };
+  $("dd").onchange = daily; $("rm").onchange = report; daily(); report();
+}
+
+function markAtt(emp, date, a, refresh) {
+  const m = document.createElement("div"); m.className = "modal";
+  m.innerHTML = `<form class="mbox" id="aform" novalidate><h3>${esc(emp.name)}</h3><p class="muted">${esc(fmtDate(date))}</p><div class="fgrid">
+    <label class="full">Status<select name="status"><option value="auto">Auto (from times)</option><option value="present">Present</option><option value="half-day">Half-day</option><option value="absent">Absent</option></select></label>
+    <label>Check-in<input name="checkIn" type="time"></label><label>Check-out<input name="checkOut" type="time"></label></div>
+    <div class="error" id="aerr" hidden></div><div class="mrow"><button type="button" class="btn alt" id="acancel">Cancel</button><button class="btn" type="submit" id="asave">Save</button></div></form>`;
+  document.body.appendChild(m);
+  const f = $("aform"); if (a) { f.elements.checkIn.value = a.checkIn || ""; f.elements.checkOut.value = a.checkOut || ""; f.elements.status.value = a.status || "auto"; }
+  $("acancel").onclick = () => m.remove();
+  f.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const ci = f.elements.checkIn.value, co = f.elements.checkOut.value, sel = f.elements.status.value, er = $("aerr");
+    const fail = (t) => { er.textContent = t; er.hidden = false; };
+    if (co && !ci) return fail("Enter a check-in time too.");
+    let h = 0; if (ci && co) { h = hrs(ci, co); if (h < 0) return fail("Check-out must be after check-in."); }
+    const status = sel !== "auto" ? sel : ci && co ? judge(h) : ci ? "present" : "absent";
+    $("asave").disabled = true;
+    try {
+      await setDoc(doc(db, "attendance", emp.id + "_" + date), { uid: emp.id, name: emp.name, employeeId: emp.employeeId, date, month: date.slice(0, 7), checkIn: ci, checkOut: co, hours: h, status }, { merge: true });
+      m.remove(); toast("Attendance saved."); refresh();
+    } catch (e) { console.error(e); fail("Could not save (" + (e.code || e.message) + ")."); $("asave").disabled = false; }
+  });
 }
 
 /* ---------- auth flow ---------- */
