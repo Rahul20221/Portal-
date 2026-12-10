@@ -78,6 +78,29 @@ header h2{margin:0;font-size:1.15rem;flex:1}
   #whoName{display:none}
 }
 
+
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.toolbar input{flex:1;min-width:180px}
+.btn.sm{padding:10px 14px;font-size:.92rem}
+.btn.alt{background:#e9edf3;color:var(--navy)}
+.btn.danger{background:#fdecea;color:var(--bad)}
+.elist{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+.emp .top{display:flex;gap:12px;align-items:center;margin-bottom:10px}
+.av{width:46px;height:46px;border-radius:50%;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+.emp b{display:block}
+.emp .meta{font-size:.88rem;color:var(--muted);line-height:1.6;word-break:break-word}
+.act{display:flex;gap:8px;margin-top:12px}
+.modal{position:fixed;inset:0;background:rgba(10,20,40,.55);display:flex;align-items:flex-end;justify-content:center;z-index:50}
+.mbox{background:#fff;width:100%;max-width:580px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:20px}
+@media(min-width:600px){.modal{align-items:center}.mbox{border-radius:18px}}
+.fgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
+.fgrid label{display:flex;flex-direction:column;gap:6px;font-size:.85rem;font-weight:600}
+.fgrid .full{grid-column:1/-1}
+@media(max-width:520px){.fgrid{grid-template-columns:1fr}}
+.mrow{display:flex;gap:10px;justify-content:flex-end;margin-top:12px}
+.count{color:var(--muted);font-size:.85rem;margin:0 0 10px}
+.kv{display:grid;grid-template-columns:140px 1fr;gap:10px 12px;font-size:.95rem}
+.kv span:nth-child(odd){color:var(--muted)}
 </style>
 </head>
 <body>
@@ -117,7 +140,7 @@ header h2{margin:0;font-size:1.15rem;flex:1}
 <div id="toast" role="status"></div>
 <script type="module">
 // ===== PASTE YOUR FIREBASE CONFIG VALUES BELOW (replace every PASTE_... text) =====
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getStorage } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
@@ -137,7 +160,7 @@ const db = getFirestore(app);
 const storage = getStorage(app);
 
 import {
-  signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail
+  signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail, createUserWithEmailAndPassword
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   doc, getDoc, collection, query, where, getDocs, getCountFromServer, orderBy, limit, writeBatch, serverTimestamp
@@ -179,6 +202,7 @@ const ICON = {
   documents: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
   notices: '<path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1zM16 8a5 5 0 0 1 0 8"/>',
   reports: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
+  profile: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>'
 };
 const icon = (k) => `<svg viewBox="0 0 24 24">${ICON[k]}</svg>`;
@@ -186,6 +210,7 @@ const ALL = ["admin", "manager", "employee"];
 const PAGES = [
   { id: "dashboard", label: "Dashboard", roles: ALL },
   { id: "employees", label: "Employees", roles: ["admin", "manager"] },
+  { id: "profile", label: "My Profile", roles: ["employee"] },
   { id: "attendance", label: "Attendance", roles: ALL },
   { id: "leave", label: "Leave", roles: ALL },
   { id: "overtime", label: "Overtime", roles: ALL },
@@ -209,6 +234,8 @@ function route() {
   $("title").textContent = page.label;
   closeMenu();
   if (id === "dashboard") dashboard();
+  else if (id === "employees") employeesPage();
+  else if (id === "profile") profilePage();
   else $("view").innerHTML = `<div class="card"><h3>${esc(page.label)}</h3><p class="muted">This module will be built in the next development step.</p></div>`;
 }
 
@@ -268,6 +295,135 @@ async function dashboard() {
     console.error(e);
     v.innerHTML = `<div class="card"><h3>Could not load the dashboard</h3><p class="muted">${esc(e.code === "permission-denied" ? "You do not have permission to view this data. Check that firestore.rules has been published." : e.message)}</p></div>`;
   }
+}
+
+/* ---------- employees ---------- */
+let EMP = [];
+const initials = (n) => String(n || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+const errCard = (e) => `<div class="card"><h3>Something went wrong</h3><p class="muted">${esc(e.code === "permission-denied" ? "You do not have permission for this action." : (e.message || e))}</p></div>`;
+const fmtDate = (d) => (d ? new Date(d + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—");
+
+async function employeesPage() {
+  const v = $("view"), canEdit = profile.role === "admin";
+  v.innerHTML = '<p class="muted">Loading employees…</p>';
+  try {
+    const snap = await getDocs(collection(db, "employees"));
+    EMP = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  } catch (e) { console.error(e); v.innerHTML = errCard(e); return; }
+  const depts = [...new Set(EMP.map((e) => e.department).filter(Boolean))].sort();
+  v.innerHTML = `<div class="toolbar">
+      <input id="eq" type="search" placeholder="Search name, ID, department…">
+      <select id="ed"><option value="">All departments</option>${depts.map((d) => `<option>${esc(d)}</option>`).join("")}</select>
+      <select id="es"><option value="name">Sort: Name</option><option value="employeeId">Sort: Employee ID</option><option value="joinDate">Sort: Newest joined</option></select>
+      ${canEdit ? '<button class="btn sm" id="eadd">+ Add employee</button>' : ""}
+    </div><p class="count" id="ecount"></p><div class="elist" id="elist"></div>`;
+  const draw = () => {
+    const q = $("eq").value.trim().toLowerCase(), dep = $("ed").value, key = $("es").value;
+    let list = EMP.filter((e) => (!dep || e.department === dep) &&
+      (!q || [e.name, e.employeeId, e.department, e.designation, e.email, e.phone].some((x) => String(x || "").toLowerCase().includes(q))));
+    list.sort((a, b) => key === "joinDate" ? String(b.joinDate || "").localeCompare(String(a.joinDate || "")) : String(a[key] || "").localeCompare(String(b[key] || ""), undefined, { numeric: true }));
+    $("ecount").textContent = list.length + (list.length === 1 ? " employee" : " employees");
+    $("elist").innerHTML = list.length ? list.map((e) => `<div class="card emp"><div class="top"><div class="av">${esc(initials(e.name))}</div><div><b>${esc(e.name)}</b><span class="badge">${esc(e.role || "employee")}</span></div></div>
+      <div class="meta">${esc(e.designation || "")} · ${esc(e.department || "")}<br>ID: ${esc(e.employeeId || "")}<br>${esc(e.phone || "No phone")}<br>${esc(e.email || "")}<br>Joined: ${esc(fmtDate(e.joinDate))}</div>
+      ${canEdit ? `<div class="act"><button class="btn sm alt" data-edit="${esc(e.id)}">Edit</button><button class="btn sm danger" data-del="${esc(e.id)}">Delete</button></div>` : ""}</div>`).join("")
+      : '<p class="empty">' + (EMP.length ? "No employees match your search." : "No employees yet." + (canEdit ? " Tap “Add employee” to create the first one." : "")) + "</p>";
+  };
+  ["eq", "ed", "es"].forEach((id) => $(id).addEventListener("input", draw));
+  $("elist").addEventListener("click", (ev) => {
+    const ed = ev.target.closest("[data-edit]"), dl = ev.target.closest("[data-del]");
+    if (ed) empForm(EMP.find((x) => x.id === ed.dataset.edit));
+    if (dl) delEmp(EMP.find((x) => x.id === dl.dataset.del));
+  });
+  if (canEdit) $("eadd").onclick = () => empForm(null);
+  draw();
+}
+
+function empForm(emp) {
+  const edit = !!emp, m = document.createElement("div");
+  m.className = "modal";
+  m.innerHTML = `<form class="mbox" id="eform" novalidate><h3>${edit ? "Edit employee" : "Add employee"}</h3><div class="fgrid">
+    <label>Employee ID<input name="employeeId" required></label>
+    <label>Full name<input name="name" required></label>
+    <label>Designation<input name="designation" required></label>
+    <label>Department<input name="department" required></label>
+    <label>Phone<input name="phone" type="tel"></label>
+    <label>Joining date<input name="joinDate" type="date" required></label>
+    <label>Email (used to sign in)<input name="email" type="email" required ${edit ? "disabled" : ""}></label>
+    <label>Role<select name="role"><option value="employee">Employee</option><option value="manager">Manager</option><option value="admin">Admin</option></select></label>
+    ${edit ? "" : '<label class="full">Temporary password (at least 6 characters)<input name="password" type="text" autocomplete="off" required></label>'}
+    </div><div class="error" id="ferr" hidden></div>
+    <div class="mrow"><button type="button" class="btn alt" id="fcancel">Cancel</button><button class="btn" id="fsave" type="submit">${edit ? "Save changes" : "Create employee"}</button></div></form>`;
+  document.body.appendChild(m);
+  const f = $("eform");
+  if (edit) ["employeeId", "name", "designation", "department", "phone", "joinDate", "email", "role"].forEach((k) => { f.elements[k].value = emp[k] || (k === "role" ? "employee" : ""); });
+  const close = () => m.remove();
+  $("fcancel").onclick = close;
+  f.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const fe = $("ferr"), save = $("fsave"), g = (k) => (f.elements[k] ? f.elements[k].value.trim() : "");
+    const d = { employeeId: g("employeeId"), name: g("name"), designation: g("designation"), department: g("department"), phone: g("phone"), joinDate: g("joinDate"), role: g("role") };
+    const email = edit ? emp.email : g("email").toLowerCase(), pw = g("password");
+    const fail = (t) => { fe.textContent = t; fe.hidden = false; };
+    fe.hidden = true;
+    if (!d.employeeId || !d.name || !d.designation || !d.department || !d.joinDate) return fail("Please fill in all required fields.");
+    if (!edit && !/^\S+@\S+\.\S+$/.test(email)) return fail("Enter a valid email address.");
+    if (!edit && pw.length < 6) return fail("The password must be at least 6 characters.");
+    if (d.phone && !/^[0-9+()\-\s]{6,20}$/.test(d.phone)) return fail("Enter a valid phone number.");
+    if (EMP.some((x) => x.employeeId === d.employeeId && (!edit || x.id !== emp.id))) return fail("That Employee ID is already used.");
+    if (edit && emp.id === auth.currentUser.uid && d.role !== "admin") return fail("You cannot remove your own admin role.");
+    save.disabled = true; save.textContent = "Saving…";
+    try {
+      if (edit) {
+        const b = writeBatch(db);
+        b.update(doc(db, "employees", emp.id), d);
+        b.set(doc(db, "users", emp.id), { name: d.name, email: emp.email, role: d.role }, { merge: true });
+        await b.commit();
+        toast("Employee updated.");
+      } else {
+        const sec = getAuth(getApps().find((a) => a.name === "secondary") || initializeApp(firebaseConfig, "secondary"));
+        const cred = await createUserWithEmailAndPassword(sec, email, pw);
+        const uid = cred.user.uid;
+        await signOut(sec);
+        const b = writeBatch(db);
+        b.set(doc(db, "employees", uid), { ...d, uid, email, createdAt: serverTimestamp() });
+        b.set(doc(db, "users", uid), { name: d.name, email, role: d.role });
+        await b.commit();
+        toast("Employee created. Share the email and temporary password with them.");
+      }
+      close(); employeesPage();
+    } catch (e) {
+      console.error(e);
+      const msg = { "auth/email-already-in-use": "That email already has an account.", "auth/invalid-email": "Enter a valid email address.", "auth/weak-password": "Choose a stronger password.", "permission-denied": "You do not have permission to do this." }[e.code];
+      fail(msg || "Could not save (" + (e.code || e.message) + ").");
+      save.disabled = false; save.textContent = edit ? "Save changes" : "Create employee";
+    }
+  });
+}
+
+async function delEmp(emp) {
+  if (!emp) return;
+  if (emp.id === auth.currentUser.uid) { toast("You cannot delete your own account.", true); return; }
+  if (!confirm("Delete " + emp.name + "?\n\nThis removes their profile and portal access. Also delete their login under Firebase > Authentication > Users.")) return;
+  try {
+    const b = writeBatch(db);
+    b.delete(doc(db, "employees", emp.id));
+    b.delete(doc(db, "users", emp.id));
+    await b.commit();
+    toast("Employee deleted.");
+    employeesPage();
+  } catch (e) { console.error(e); toast("Could not delete (" + (e.code || e.message) + ").", true); }
+}
+
+async function profilePage() {
+  const v = $("view");
+  v.innerHTML = '<p class="muted">Loading your profile…</p>';
+  try {
+    const snap = await getDocs(query(collection(db, "employees"), where("uid", "==", auth.currentUser.uid), limit(1)));
+    if (snap.empty) { v.innerHTML = '<div class="card"><h3>My Profile</h3><p class="muted">Your employee record has not been created yet. Please contact your administrator.</p></div>'; return; }
+    const e = snap.docs[0].data();
+    v.innerHTML = `<div class="card"><div class="emp"><div class="top"><div class="av">${esc(initials(e.name))}</div><div><b>${esc(e.name)}</b><span class="badge">${esc(e.role || "employee")}</span></div></div></div>
+      <div class="kv"><span>Employee ID</span><span>${esc(e.employeeId)}</span><span>Designation</span><span>${esc(e.designation)}</span><span>Department</span><span>${esc(e.department)}</span><span>Email</span><span>${esc(e.email)}</span><span>Phone</span><span>${esc(e.phone || "—")}</span><span>Joining date</span><span>${esc(fmtDate(e.joinDate))}</span></div></div>`;
+  } catch (e) { console.error(e); v.innerHTML = errCard(e); }
 }
 
 /* ---------- auth flow ---------- */
